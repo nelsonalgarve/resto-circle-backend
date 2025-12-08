@@ -1,10 +1,15 @@
 // src/offers/offers.module.ts
 import { Module } from '@nestjs/common';
-import { OffersService } from './offers.service';
+import { PrismaModule } from '../prisma/prisma.module';
 import { OffersController } from './offers.controller';
+import { OffersService } from './offers.service';
+import { RestaurantsModule } from '../restaurants/restaurants.module';
 
 @Module({
-  imports: [],
+  imports: [
+    PrismaModule,
+    RestaurantsModule, // 👈 ici on amène RestaurantsService dans le contexte du module
+  ],
   controllers: [OffersController],
   providers: [OffersService],
 })

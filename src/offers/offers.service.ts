@@ -1,5 +1,5 @@
 // src/offers/offers.service.ts
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Offer, OfferType } from '@prisma/client';
 
@@ -24,43 +24,83 @@ type CreateOfferInput = {
   isActive?: boolean;
 };
 
+type UpdateOfferInput = {
+  type?: OfferType;
+  title?: string;
+  description?: string;
+  startsAt?: Date;
+  endsAt?: Date;
+  isActive?: boolean;
+};
+
+type FindAllParams = {
+  restaurantId?: number;
+  onlyActive?: boolean;
+};
+
 @Injectable()
 export class OffersService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * ADMIN – liste toutes les offres, avec nom du restaurant
+   * Liste des offres pour l'admin / restaurateur.
+   *
+   * - restaurantId : filtre sur un restaurant précis
+   * - onlyActive   : si true, ne renvoie que les offres actives & en cours
    */
-  async findAll(): Promise<
-    (Offer & {
-      restaurant: { id: number; name: string };
-    })[]
-  > {
+  async findAll(params?: FindAllParams): Promise<Offer[]> {
+    const now = new Date();
+    const restaurantId = params?.restaurantId;
+    const onlyActive = params?.onlyActive ?? false;
+
     return this.prisma.offer.findMany({
-      orderBy: { startsAt: 'desc' },
-      include: {
+      where: {
+        ...(restaurantId ? { restaurantId } : {}),
+        ...(onlyActive
+          ? {
+              isActive: true,
+              startsAt: { lte: now },
+              endsAt: { gte: now },
+              restaurant: { isActive: true },
+            }
+          : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /**
+   * Toutes les offres des restaurants appartenant à un owner donné.
+   * Utilisé pour la vue "restaurateur" sans filtre restaurantId.
+   */
+  async findAllForOwner(ownerId: number): Promise<Offer[]> {
+    return this.prisma.offer.findMany({
+      where: {
         restaurant: {
-          select: {
-            id: true,
-            name: true,
-          },
+          ownerId,
         },
       },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
   /**
-   * ADMIN – offres d'un restaurant
+   * Détail d'une offre par id.
    */
-  async findByRestaurant(restaurantId: number): Promise<Offer[]> {
-    return this.prisma.offer.findMany({
-      where: { restaurantId },
-      orderBy: { startsAt: 'desc' },
+  async findOne(id: number): Promise<Offer> {
+    const offer = await this.prisma.offer.findUnique({
+      where: { id },
     });
+
+    if (!offer) {
+      throw new NotFoundException(`Offre #${id} non trouvée`);
+    }
+
+    return offer;
   }
 
   /**
-   * Création d'une offre
+   * Création d'une offre (admin / restaurateur).
    */
   async create(input: CreateOfferInput): Promise<Offer> {
     const {
@@ -87,17 +127,31 @@ export class OffersService {
   }
 
   /**
-   * Mise à jour simple du statut (isActive).
+   * Mise à jour d'une offre (titre, description, période, isActive...).
+   * Le changement de restaurantId n'est pas géré ici.
    */
-  async updateStatus(id: number, data: { isActive?: boolean }): Promise<Offer> {
+  async update(id: number, input: UpdateOfferInput): Promise<Offer> {
+    // Vérifie l'existence (et renvoie un 404 propre si nécessaire)
+    await this.findOne(id);
+
+    const { type, title, description, startsAt, endsAt, isActive } = input;
+
     return this.prisma.offer.update({
       where: { id },
-      data,
+      data: {
+        ...(type !== undefined ? { type } : {}),
+        ...(title !== undefined ? { title } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(startsAt !== undefined ? { startsAt } : {}),
+        ...(endsAt !== undefined ? { endsAt } : {}),
+        ...(isActive !== undefined ? { isActive } : {}),
+      },
     });
   }
 
   /**
-   * PUBLIC / MOBILE – offres actives à proximité.
+   * Recherche des offres proches (pour l'app mobile).
+   * Filtre uniquement les offres actives & en cours, et restaurants actifs.
    */
   async findNearby(params: {
     latitude: number;
@@ -153,14 +207,14 @@ export class OffersService {
   }
 }
 
-// Formule Haversine simple en mètres
+// Formule Haversine
 function haversineDistanceMeters(
   lat1: number,
   lon1: number,
   lat2: number,
   lon2: number,
 ): number {
-  const R = 6371000; // rayon de la Terre en mètres
+  const R = 6371000;
   const toRad = (v: number) => (v * Math.PI) / 180;
 
   const dLat = toRad(lat2 - lat1);

@@ -1,45 +1,79 @@
 // src/restaurants/restaurants.service.ts
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Restaurant } from '@prisma/client';
+
+type CreateRestaurantInput = {
+  ownerId: number;
+  name: string;
+  description?: string | null;
+  latitude: number;
+  longitude: number;
+  radiusMeters?: number;
+  addressLine1?: string | null;
+  city?: string | null;
+  postalCode?: string | null;
+  countryCode?: string | null;
+  isActive?: boolean;
+};
+
+type UpdateRestaurantInput = {
+  name?: string;
+  description?: string | null;
+  latitude?: number;
+  longitude?: number;
+  radiusMeters?: number;
+  addressLine1?: string | null;
+  city?: string | null;
+  postalCode?: string | null;
+  countryCode?: string | null;
+  isActive?: boolean;
+  // on ne gère pas le changement de owner ici pour l’instant
+};
 
 @Injectable()
 export class RestaurantsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Liste tous les restaurants (admin)
+   * Liste de tous les restaurants (vue ADMIN).
    */
   async findAll(): Promise<Restaurant[]> {
     return this.prisma.restaurant.findMany({
-      orderBy: { createdAt: 'desc' },
+      orderBy: { id: 'asc' },
     });
   }
 
   /**
-   * Un restaurant par id
+   * Liste des restaurants pour un owner donné (vue RESTAURATEUR).
    */
-  async findOne(id: number): Promise<Restaurant | null> {
-    return this.prisma.restaurant.findUnique({
+  async findByOwner(ownerId: number): Promise<Restaurant[]> {
+    return this.prisma.restaurant.findMany({
+      where: { ownerId },
+      orderBy: { id: 'asc' },
+    });
+  }
+
+  /**
+   * Détail d'un restaurant.
+   */
+  async findOne(id: number): Promise<Restaurant> {
+    const restaurant = await this.prisma.restaurant.findUnique({
       where: { id },
     });
+
+    if (!restaurant) {
+      throw new NotFoundException(`Restaurant #${id} non trouvé`);
+    }
+
+    return restaurant;
   }
 
   /**
-   * Création d'un restaurant
+   * Création d'un restaurant.
+   * L'ownerId vient du user connecté (ADMIN ou RESTAURATEUR).
    */
-  async create(input: {
-    ownerId: number;
-    name: string;
-    description?: string;
-    latitude: number;
-    longitude: number;
-    radiusMeters?: number;
-    addressLine1?: string;
-    city?: string;
-    postalCode?: string;
-    countryCode?: string;
-  }): Promise<Restaurant> {
+  async create(input: CreateRestaurantInput): Promise<Restaurant> {
     const {
       ownerId,
       name,
@@ -51,6 +85,7 @@ export class RestaurantsService {
       city,
       postalCode,
       countryCode,
+      isActive,
     } = input;
 
     return this.prisma.restaurant.create({
@@ -64,22 +99,46 @@ export class RestaurantsService {
         addressLine1: addressLine1 ?? null,
         city: city ?? null,
         postalCode: postalCode ?? null,
-        countryCode: countryCode ?? null,
-        isActive: true,
+        countryCode: countryCode ?? 'FR',
+        isActive: isActive ?? true,
       },
     });
   }
 
   /**
-   * Mise à jour du statut (activer / désactiver)
+   * Mise à jour d'un restaurant (sans changer l'owner).
    */
-  async updateStatus(
-    id: number,
-    data: { isActive?: boolean },
-  ): Promise<Restaurant> {
+  async update(id: number, input: UpdateRestaurantInput): Promise<Restaurant> {
+    // on vérifie qu'il existe déjà
+    await this.findOne(id);
+
+    const {
+      name,
+      description,
+      latitude,
+      longitude,
+      radiusMeters,
+      addressLine1,
+      city,
+      postalCode,
+      countryCode,
+      isActive,
+    } = input;
+
     return this.prisma.restaurant.update({
       where: { id },
-      data,
+      data: {
+        ...(name !== undefined ? { name } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(latitude !== undefined ? { latitude } : {}),
+        ...(longitude !== undefined ? { longitude } : {}),
+        ...(radiusMeters !== undefined ? { radiusMeters } : {}),
+        ...(addressLine1 !== undefined ? { addressLine1 } : {}),
+        ...(city !== undefined ? { city } : {}),
+        ...(postalCode !== undefined ? { postalCode } : {}),
+        ...(countryCode !== undefined ? { countryCode } : {}),
+        ...(isActive !== undefined ? { isActive } : {}),
+      },
     });
   }
 }
