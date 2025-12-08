@@ -1,0 +1,103 @@
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  CUSTOMER
+  RESTAURATEUR
+  ADMIN
+}
+
+enum OfferType {
+  MENU
+  DISH
+  PROMO
+  EVENT
+  OTHER
+}
+
+model User {
+  id        Int       @id @default(autoincrement())
+  email     String    @unique
+  name      String?
+  role      UserRole  @default(CUSTOMER)
+
+  // Relations
+  restaurants  Restaurant[]         @relation("RestaurantOwner")
+  favorites    RestaurantFollower[]
+  locations    UserLocation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Restaurant {
+  id           Int       @id @default(autoincrement())
+  ownerId      Int
+  owner        User      @relation("RestaurantOwner", fields: [ownerId], references: [id])
+
+  name         String
+  description  String?
+
+  latitude     Float
+  longitude    Float
+  radiusMeters Int       @default(500) // rayon de diffusion par défaut (en mètres)
+
+  addressLine1 String?
+  city         String?
+  postalCode   String?
+  countryCode  String?   // ex: "FR"
+
+  isActive     Boolean   @default(true)
+
+  offers       Offer[]
+  followers    RestaurantFollower[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Offer {
+  id           Int        @id @default(autoincrement())
+  restaurantId Int
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id])
+
+  type         OfferType
+  title        String
+  description  String
+
+  startsAt     DateTime
+  endsAt       DateTime
+  isActive     Boolean    @default(true)
+
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+model RestaurantFollower {
+  id           Int        @id @default(autoincrement())
+  userId       Int
+  restaurantId Int
+
+  user         User       @relation(fields: [userId], references: [id])
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id])
+
+  createdAt    DateTime   @default(now())
+
+  @@unique([userId, restaurantId])
+}
+
+model UserLocation {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id])
+
+  latitude   Float
+  longitude  Float
+  recordedAt DateTime @default(now())
+}
