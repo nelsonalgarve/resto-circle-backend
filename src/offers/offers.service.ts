@@ -29,16 +29,28 @@ export class OffersService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * ADMIN – liste toutes les offres, quel que soit le statut / dates.
+   * ADMIN – liste toutes les offres, avec nom du restaurant
    */
-  async findAll(): Promise<Offer[]> {
+  async findAll(): Promise<
+    (Offer & {
+      restaurant: { id: number; name: string };
+    })[]
+  > {
     return this.prisma.offer.findMany({
-      orderBy: { createdAt: 'desc' },
+      orderBy: { startsAt: 'desc' },
+      include: {
+        restaurant: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
     });
   }
 
   /**
-   * ADMIN – liste toutes les offres d'un restaurant.
+   * ADMIN – offres d'un restaurant
    */
   async findByRestaurant(restaurantId: number): Promise<Offer[]> {
     return this.prisma.offer.findMany({
@@ -48,7 +60,7 @@ export class OffersService {
   }
 
   /**
-   * Création d'une offre.
+   * Création d'une offre
    */
   async create(input: CreateOfferInput): Promise<Offer> {
     const {

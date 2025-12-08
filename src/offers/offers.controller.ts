@@ -18,16 +18,28 @@ import { OfferType } from '@prisma/client';
 export class OffersController {
   constructor(private readonly offersService: OffersService) {}
 
+  /**
+   * ADMIN – toutes les offres (dashboard)
+   * GET /offers
+   */
   @Get()
   findAll() {
     return this.offersService.findAll();
   }
 
+  /**
+   * ADMIN – offres d'un restaurant
+   * GET /offers/restaurant/:restaurantId
+   */
   @Get('restaurant/:restaurantId')
   findByRestaurant(@Param('restaurantId', ParseIntPipe) restaurantId: number) {
     return this.offersService.findByRestaurant(restaurantId);
   }
 
+  /**
+   * PUBLIC / MOBILE – offres à proximité
+   * GET /offers/nearby?lat=..&lng=..&radiusMeters=..
+   */
   @Get('nearby')
   findNearby(
     @Query('lat', ParseFloatPipe) lat: number,
@@ -42,6 +54,10 @@ export class OffersController {
     });
   }
 
+  /**
+   * ADMIN – création d'une offre
+   * POST /offers
+   */
   @Post()
   create(
     @Body()
@@ -71,12 +87,8 @@ export class OffersController {
    * PATCH /offers/:id
    */
   @Patch(':id')
-  updateStatus(
-    @Param('id') id: string, // 🔁 plus de ParseIntPipe ici
-    @Body() body: { isActive?: boolean },
-  ) {
+  updateStatus(@Param('id') id: string, @Body() body: { isActive?: boolean }) {
     const numericId = Number(id);
-
     if (Number.isNaN(numericId)) {
       throw new BadRequestException('Invalid offer id');
     }
