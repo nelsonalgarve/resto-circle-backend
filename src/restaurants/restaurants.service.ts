@@ -1,7 +1,8 @@
 // src/restaurants/restaurants.service.ts
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Restaurant, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { Restaurant } from '@prisma/client';
+import { AuthUser } from '../auth/auth-user.type';
 
 type CreateRestaurantInput = {
   ownerId: number;
@@ -28,7 +29,6 @@ type UpdateRestaurantInput = {
   postalCode?: string | null;
   countryCode?: string | null;
   isActive?: boolean;
-  // on ne gère pas le changement de owner ici pour l’instant
 };
 
 @Injectable()
@@ -36,27 +36,56 @@ export class RestaurantsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Liste de tous les restaurants (vue ADMIN).
+   * Liste des restos visibles pour l'utilisateur connecté.
+   * - ADMIN        → tous
+   * - RESTAURATEUR → uniquement ses restos (ownerId = user.id)
+   * - autres       → rien (pour le back-office)
    */
+  async findAllForUser(user: AuthUser): Promise<Restaurant[]> {
+    if (user.role === UserRole.ADMIN) {
+      return this.prisma.restaurant.findMany({
+        orderBy: { id: 'asc' },
+      });
+    }
+
+    if (user.role === UserRole.RESTAURATEUR) {
+      return this.prisma.restaurant.findMany({
+        where: { ownerId: user.id },
+        orderBy: { id: 'asc' },
+      });
+    }
+
+    return [];
+  }
+
+  /**
+   * Lecture d’un resto avec contrôle d’appartenance pour un RESTAURATEUR.
+   */
+  async findOneForUser(id: number, user: AuthUser): Promise<Restaurant> {
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id },
+    });
+
+    if (!restaurant) {
+      throw new NotFoundException(`Restaurant #${id} non trouvé`);
+    }
+
+    if (user.role === UserRole.RESTAURATEUR && restaurant.ownerId !== user.id) {
+      // On renvoie 404 pour ne pas leak l’existence
+      throw new NotFoundException(`Restaurant #${id} non trouvé`);
+    }
+
+    return restaurant;
+  }
+
+  // --- anciennes méthodes utilisées par d’autres endroits éventuels ---
+
   async findAll(): Promise<Restaurant[]> {
     return this.prisma.restaurant.findMany({
       orderBy: { id: 'asc' },
     });
   }
 
-  /**
-   * Liste des restaurants pour un owner donné (vue RESTAURATEUR).
-   */
-  async findByOwner(ownerId: number): Promise<Restaurant[]> {
-    return this.prisma.restaurant.findMany({
-      where: { ownerId },
-      orderBy: { id: 'asc' },
-    });
-  }
-
-  /**
-   * Détail d'un restaurant.
-   */
   async findOne(id: number): Promise<Restaurant> {
     const restaurant = await this.prisma.restaurant.findUnique({
       where: { id },
@@ -69,10 +98,6 @@ export class RestaurantsService {
     return restaurant;
   }
 
-  /**
-   * Création d'un restaurant.
-   * L'ownerId vient du user connecté (ADMIN ou RESTAURATEUR).
-   */
   async create(input: CreateRestaurantInput): Promise<Restaurant> {
     const {
       ownerId,
@@ -105,13 +130,7 @@ export class RestaurantsService {
     });
   }
 
-  /**
-   * Mise à jour d'un restaurant (sans changer l'owner).
-   */
   async update(id: number, input: UpdateRestaurantInput): Promise<Restaurant> {
-    // on vérifie qu'il existe déjà
-    await this.findOne(id);
-
     const {
       name,
       description,
